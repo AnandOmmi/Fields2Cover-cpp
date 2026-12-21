@@ -403,3 +403,47 @@ TEST(fields2cover_pp_pp, findStatesOutside) {
     EXPECT_GT(path.getState(i).point.getY(), 24.0 - 1e-6);
   }
 }
+
+TEST(fields2cover_pp_pp, findStatesOutsideFieldMinusMainland) {
+  // The same U-turn, peaking at (15, 27), but the mainland also holds a
+  // block of crop in the headland, right where the turn peaks. The turn
+  // stays inside the field, so checking against the field finds nothing;
+  // checking against the field minus the mainland finds the turn on the crop.
+  F2CRobot robot(2.1, 2.5);
+  robot.setMinTurningRadius(5.0);
+  F2CSwaths swaths;
+  swaths.emplace_back(F2CSwath(
+      F2CLineString({F2CPoint(10, 2), F2CPoint(10, 22)})));
+  swaths.emplace_back(F2CSwath(
+      F2CLineString({F2CPoint(20, 22), F2CPoint(20, 2)})));
+  f2c::pp::DubinsCurves dubins;
+  F2CPath path = f2c::pp::PathPlanning::planPath(robot, swaths, dubins);
+  ASSERT_GT(path.size(), 2);
+
+  F2CCells field(F2CCell(F2CLinearRing({F2CPoint(0, 0), F2CPoint(30, 0),
+      F2CPoint(30, 30), F2CPoint(0, 30), F2CPoint(0, 0)})));
+  F2CCells rows(F2CCell(F2CLinearRing({F2CPoint(0, 0), F2CPoint(30, 0),
+      F2CPoint(30, 22), F2CPoint(0, 22), F2CPoint(0, 0)})));
+  F2CCells crop_block(F2CCell(F2CLinearRing({F2CPoint(12, 24),
+      F2CPoint(18, 24), F2CPoint(18, 30), F2CPoint(12, 30),
+      F2CPoint(12, 24)})));
+  F2CCells mainland = rows.unionOp(crop_block);
+
+  EXPECT_TRUE(f2c::pp::PathPlanning::findStatesOutside(path, field).empty());
+
+  auto outside = f2c::pp::PathPlanning::findStatesOutside(
+      path, field.difference(mainland));
+  std::vector<size_t> turn_on_crop;
+  for (auto i : outside) {
+    if (path.getState(i).type != f2c::types::PathSectionType::SWATH) {
+      turn_on_crop.emplace_back(i);
+    }
+  }
+  ASSERT_FALSE(turn_on_crop.empty());
+  for (auto i : turn_on_crop) {
+    const auto& p = path.getState(i).point;
+    EXPECT_GT(p.getY(), 24.0 - 1e-6);
+    EXPECT_GT(p.getX(), 12.0 - 1e-6);
+    EXPECT_LT(p.getX(), 18.0 + 1e-6);
+  }
+}
